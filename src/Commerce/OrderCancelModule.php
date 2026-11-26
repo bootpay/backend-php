@@ -16,7 +16,7 @@ class OrderCancelModule
     /**
      * 취소 요청 목록 조회
      * GET /v1/order/cancel
-     * order_number 또는 order_id 로 필터한다. 둘 다 없으면 전체.
+     * order_number 또는 order_id 로 주문을 지정한다(order_number 우선). 주문을 못 찾으면 서버가 ORDER_NOT_FOUND 오류를 준다.
      * approve / reject / withdraw 에 넘길 order_cancellation_request_id 를 여기서 얻는다.
      * @param array|null $params 조회 파라미터 (idempotency_key 는 Idempotency-Key 헤더로 전송된다)
      * @return object

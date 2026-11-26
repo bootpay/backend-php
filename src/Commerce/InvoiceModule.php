@@ -73,7 +73,7 @@ class InvoiceModule
      * sendTypes 미전달시 서버가 빈 배열로 처리한다.
      * ⚠️ 실제 고객에게 알림이 발송되므로 테스트 호출 주의.
      * @param string $invoiceId 청구서 ID
-     * @param array|null $sendTypes 발송 타입 배열 (예: [1, 2] - SMS, Email 등)
+     * @param array|null $sendTypes 발송 타입 배열 — 1 알림톡, 2 문자, 3 이메일 (예: [1, 3])
      * @param string|null $idempotencyKey 미지정시 자동 생성
      * @return object
      */

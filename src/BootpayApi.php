@@ -2,6 +2,11 @@
 
 namespace Bootpay\ServerPhp;
 
+/**
+ * 부트페이 PG REST API (v2).
+ * API 오류(HTTP 4xx/5xx)는 예외가 아니라 error_code · message 를 가진 객체로 돌아온다 — isset($res->error_code) 로 가른다.
+ * 예외는 필수값 누락과 네트워크(curl) 오류에서만 난다.
+ */
 class BootpayApi
 {
     static $token = '';
@@ -128,6 +133,22 @@ class BootpayApi
         }
         $json = json_decode(trim($response));
         return $json;
+    }
+
+    /**
+     * SDK 에 메서드가 없는 엔드포인트 · 필드를 직접 보내는 공개 범용 호출.
+     * $url 은 v2 기본 주소 뒤 경로다(예: 'request/subscribe'). 인증 · 공통 헤더는 다른 메서드와 같게 붙는다.
+     * @comment_by ehowlsla
+     * @param string $method GET · POST · PUT · DELETE
+     * @param string $url
+     * @param array|null $data POST · PUT 본문
+     * @param array|null $headers 추가 헤더 줄 목록 (예: array('Idempotency-Key: ...'))
+     * @return object|null 응답 본문
+     * @throws \Exception
+     */
+    public static function callApi($method, $url, $data = null, $headers = null)
+    {
+        return self::request(strtoupper($method), $url, $data, $headers);
     }
 
     private static function exception($message)

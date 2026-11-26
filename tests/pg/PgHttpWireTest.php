@@ -59,6 +59,27 @@ class PgHttpWireTest extends WireEchoTestCase
         $this->assertEquals('application/json', self::echoHeader($res, 'Content-Type'));
     }
 
+    /**
+     * callApi — SDK 메서드가 없는 필드를 본문에 그대로 실어 보낸다.
+     */
+    public function testCallApiSendsArbitraryPayload()
+    {
+        BootpayApi::setClientKeyConfiguration('ck', 'sk', 'development');
+
+        $res = BootpayApi::callApi('post', 'request/subscribe', array('method' => '카드자동(REST)'), array('Idempotency-Key: k-1'));
+
+        $this->assertEquals('POST', $res->method);
+        $this->assertEquals('/v2/request/subscribe', $res->uri);
+        $this->assertEquals('Basic ' . base64_encode('ck:sk'), self::echoHeader($res, 'Authorization'));
+        $this->assertEquals('k-1', self::echoHeader($res, 'Idempotency-Key'));
+        $body = json_decode($res->raw_body, true);
+        $this->assertEquals('카드자동(REST)', $body['method']);
+
+        $get = BootpayApi::callApi('GET', 'receipt/receipt-1');
+        $this->assertEquals('GET', $get->method);
+        $this->assertEquals('/v2/receipt/receipt-1', $get->uri);
+    }
+
     public function testExistingReceiptPaymentWireUnchanged()
     {
         BootpayApi::setClientKeyConfiguration('ck', 'sk', 'development');

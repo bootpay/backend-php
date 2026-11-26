@@ -60,7 +60,7 @@ class BootpayCommerceApi
 
     private static $postMethods = array('POST', 'PUT');
     private static $apiVersion = '2.5.0';
-    private static $sdkVersion = '2.12.0';
+    private static $sdkVersion = '2.13.0';
 
     public $user;
     public $userGroup;

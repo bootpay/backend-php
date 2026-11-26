@@ -1,3 +1,9 @@
+### 2.13.0
+
+- `BootpayApi::callApi($method, $url, $data = null, $headers = null)` 추가 — SDK 에 메서드가 없는 PG 엔드포인트를 직접 부르는 공개 범용 호출. 내부 `request` 는 그대로 private.
+- `product->status` 문서 정정: 재고(`use_stock` · `stock` · `use_stock_safe` · `stock_safe` · `use_option_stock`)도 이 엔드포인트가 읽는다. ⚠️ stock · stock_safe 를 보내지 않으면 서버가 0 으로 저장한다(서버 수정 전) — 상태만 바꿀 때도 현재 재고를 함께 보낸다.
+- 문서 주석 정정: `BootpayApi` 는 API 오류를 예외가 아니라 `error_code` 객체로 돌려준다고 명시, `invoice->notify` 의 `sendTypes` 번호를 서버 기준(1 알림톡 · 2 문자 · 3 이메일)으로, `orderCancel->getList` 는 주문을 못 찾으면 오류라고 정정.
+
 ### 2.12.0
 
 #### 커머스 엔드포인트별 BOOTPAY-ROLE 고정
