@@ -682,4 +682,479 @@ class BootpayApi
             $params
         );
     }
+
+    /*
+     * 마켓플레이스(리셀러) API — /v2/reseller/*
+     * 리셀러 본인의 client_key/secret_key(setClientKeyConfiguration)로 부른다. 하위 가맹점 키로는 부르지 않는다.
+     * 배열 인자는 넘긴 키만 보낸다(null 은 null 로). 가맹점 생성 · 프로젝트 생성은 10초 가까이 걸릴 수 있다.
+     * @comment_by ehowlsla
+     */
+
+    /**
+     * 리셀러 메서드의 필수값 검사. 빠지면 요청을 보내지 않고 InvalidArgumentException 을 던진다.
+     */
+    private static function resellerRequire($name, $value)
+    {
+        if (!isset($value) || is_array($value) || is_object($value) || strlen(trim((string)$value)) === 0) {
+            throw new \InvalidArgumentException($name . '를 입력해주세요.');
+        }
+    }
+
+    private static function resellerSegment($name, $value)
+    {
+        self::resellerRequire($name, $value);
+        return rawurlencode((string)$value);
+    }
+
+    /**
+     * 웹훅 url 은 키가 있어야 하고 null 이면 안 된다. 빈 문자열은 「끄기」라 그대로 보낸다.
+     */
+    private static function resellerRequireWebhookUrl($params)
+    {
+        if (!array_key_exists('url', $params) || $params['url'] === null) {
+            throw new \InvalidArgumentException('url을 입력해주세요. 웹훅을 끄려면 빈 문자열을 넘깁니다.');
+        }
+    }
+
+    /**
+     * 본문을 JSON 객체로 만든다. PHP 빈 배열은 [] 로 나가므로, 문서상 객체인 칸($objectKeys)과
+     * 목록 원소 안의 객체 칸($nested: 목록 키 => 객체 칸들)이 비어 있으면 {} 로 바꾼다.
+     */
+    private static function resellerBody($params, $objectKeys = array(), $nested = array())
+    {
+        $params = (array)$params;
+        foreach ($objectKeys as $key) {
+            if (isset($params[$key]) && $params[$key] === array()) {
+                $params[$key] = new \stdClass();
+            }
+        }
+        foreach ($nested as $listKey => $keys) {
+            if (isset($params[$listKey]) && is_array($params[$listKey])) {
+                foreach ($params[$listKey] as $index => $item) {
+                    if (is_array($item)) {
+                        $params[$listKey][$index] = self::resellerBody($item, $keys);
+                    }
+                }
+            }
+        }
+        return (object)$params;
+    }
+
+    /**
+     * 리셀러 전용 요청 — GET · DELETE 는 본문을 싣지 않고, PATCH · 빈 본문 200 · 바이너리 응답을 다룬다.
+     * 공통 request 는 그대로 둔다.
+     */
+    private static function resellerRequest($method, $url, $query = null, $data = null, $headers = null, $binary = false)
+    {
+        self::requireAuthentication();
+        if (!empty($query)) {
+            $query = array_filter((array)$query, function ($value) {
+                return $value !== null && $value !== '' && $value !== array();
+            });
+            if (!empty($query)) {
+                $url .= '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+            }
+        }
+        $headers = isset($headers) ? $headers : array();
+        if ($binary) {
+            $headers[] = 'Accept: */*';
+        }
+        $responseHeaders = array();
+        $channel = curl_init(self::entrypoints($url));
+        curl_setopt($channel, CURLOPT_CUSTOMREQUEST, $method);
+        curl_setopt($channel, CURLOPT_HTTPHEADER, self::resellerHeaders($headers));
+        if ($data !== null && !in_array($method, array('GET', 'DELETE'))) {
+            curl_setopt($channel, CURLOPT_POSTFIELDS, json_encode($data));
+        }
+        curl_setopt($channel, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($channel, CURLOPT_HEADERFUNCTION, function ($ch, $line) use (&$responseHeaders) {
+            $parts = explode(':', $line, 2);
+            if (count($parts) === 2) {
+                $responseHeaders[strtolower(trim($parts[0]))] = trim($parts[1]);
+            }
+            return strlen($line);
+        });
+        $response = curl_exec($channel);
+        $errno = curl_errno($channel);
+        $errMsg = curl_error($channel);
+        if ($errno) {
+            throw new \Exception('error: ' . $errno . ', msg: ' . $errMsg);
+        }
+        $status = (int)curl_getinfo($channel, CURLINFO_HTTP_CODE);
+        $contentType = isset($responseHeaders['content-type']) ? $responseHeaders['content-type'] : '';
+        if ($binary && $status >= 200 && $status < 300 && stripos($contentType, 'json') === false) {
+            $file = new \stdClass();
+            $file->data = $response;
+            $file->content_type = $contentType;
+            $file->filename = self::resellerFilename(
+                isset($responseHeaders['content-disposition']) ? $responseHeaders['content-disposition'] : ''
+            );
+            return $file;
+        }
+        if (strlen(trim((string)$response)) === 0) {
+            return new \stdClass();
+        }
+        return json_decode(trim($response));
+    }
+
+    /**
+     * 공통 헤더에 추가 헤더를 합친다. 같은 이름(Accept 등)은 추가 헤더가 이긴다.
+     */
+    private static function resellerHeaders($headers)
+    {
+        $names = array();
+        foreach ($headers as $line) {
+            $names[] = strtolower(trim(strtok($line, ':')));
+        }
+        $merged = $headers;
+        foreach (self::createHeaders() as $line) {
+            if (!in_array(strtolower(trim(strtok($line, ':'))), $names)) {
+                $merged[] = $line;
+            }
+        }
+        return $merged;
+    }
+
+    private static function resellerFilename($disposition)
+    {
+        if (preg_match("/filename\\*\\s*=\\s*[^']*'[^']*'([^;]+)/i", $disposition, $matches)) {
+            return rawurldecode(trim($matches[1]));
+        }
+        if (preg_match('/filename\s*=\s*"([^"]*)"/i', $disposition, $matches)) {
+            return $matches[1];
+        }
+        if (preg_match('/filename\s*=\s*([^;]+)/i', $disposition, $matches)) {
+            return trim($matches[1]);
+        }
+        return null;
+    }
+
+    /**
+     * 하위 가맹점 + 기본 프로젝트 + 첫 결제수단 생성 (POST reseller/seller)
+     * @param array $params primary_key · company_name · email 필수, project · resources 등 선택
+     */
+    public static function createSeller($params)
+    {
+        return self::resellerRequest('POST', 'reseller/seller', null, self::resellerBody($params, array('project'), array('resources' => array('resource'))));
+    }
+
+    /**
+     * 하위 가맹점 목록 (GET reseller/seller)
+     * @param array $params page · limit
+     */
+    public static function listSellers($params = array())
+    {
+        return self::resellerRequest('GET', 'reseller/seller', $params);
+    }
+
+    /**
+     * 하위 가맹점 조회 (GET reseller/seller/:provider_id)
+     */
+    public static function lookupSeller($providerId)
+    {
+        return self::resellerRequest('GET', 'reseller/seller/' . self::resellerSegment('provider_id', $providerId));
+    }
+
+    /**
+     * 하위 가맹점 정보 수정 (PUT reseller/seller/:provider_id) — 넘긴 키만 바뀐다. null · '' 은 그 값을 비운다.
+     */
+    public static function updateSeller($providerId, $params)
+    {
+        return self::resellerRequest('PUT', 'reseller/seller/' . self::resellerSegment('provider_id', $providerId), null, (object)$params);
+    }
+
+    /**
+     * 리셀러 본인 계약 · 웹훅 · 프로젝트 키 조회 (GET reseller/me)
+     */
+    public static function lookupResellerMe()
+    {
+        return self::resellerRequest('GET', 'reseller/me');
+    }
+
+    /**
+     * 하위 가맹점의 프로젝트 목록 (GET reseller/seller/app)
+     * @param array $params provider_id 필수, page · limit 선택
+     */
+    public static function listSellerApps($params)
+    {
+        $params = (array)$params;
+        self::resellerRequire('provider_id', isset($params['provider_id']) ? $params['provider_id'] : null);
+        return self::resellerRequest('GET', 'reseller/seller/app', $params);
+    }
+
+    /**
+     * 프로젝트 조회 (GET reseller/seller/app/:app_id)
+     */
+    public static function lookupSellerApp($appId)
+    {
+        return self::resellerRequest('GET', 'reseller/seller/app/' . self::resellerSegment('app_id', $appId));
+    }
+
+    /**
+     * 하위 가맹점에 프로젝트 생성 (POST reseller/seller/app) — 넘기지 않은 값은 서버 기본값(기본프로젝트 · KRW · 비실물 · Asia/Seoul)
+     */
+    public static function createSellerApp($params)
+    {
+        return self::resellerRequest('POST', 'reseller/seller/app', null, self::resellerBody($params, array(), array('resources' => array('resource'))));
+    }
+
+    /**
+     * 커머스 프로젝트 연결 재시도 (PUT reseller/seller/app/commerce/:app_id) — 본문 없음, 멱등
+     */
+    public static function retrySellerAppCommerce($appId)
+    {
+        return self::resellerRequest('PUT', 'reseller/seller/app/commerce/' . self::resellerSegment('app_id', $appId));
+    }
+
+    /**
+     * 하위 프로젝트 커머스 웹훅 조회 (GET reseller/seller/app/commerce/:app_id/webhook)
+     */
+    public static function lookupCommerceWebhook($appId)
+    {
+        return self::resellerRequest('GET', 'reseller/seller/app/commerce/' . self::resellerSegment('app_id', $appId) . '/webhook');
+    }
+
+    /**
+     * 하위 프로젝트 커머스 웹훅 설정 (PUT …/webhook)
+     * @param array $params url 필수('' 이면 끈다), events 선택
+     */
+    public static function updateCommerceWebhook($appId, $params)
+    {
+        $params = (array)$params;
+        self::resellerRequireWebhookUrl($params);
+        return self::resellerRequest('PUT', 'reseller/seller/app/commerce/' . self::resellerSegment('app_id', $appId) . '/webhook', null, self::resellerBody($params));
+    }
+
+    /**
+     * 프로젝트 결제수단 목록 · 잠금 상태 (GET reseller/seller/app/:app_id/payment-methods)
+     */
+    public static function listSellerAppPaymentMethods($appId)
+    {
+        return self::resellerRequest('GET', 'reseller/seller/app/' . self::resellerSegment('app_id', $appId) . '/payment-methods');
+    }
+
+    /**
+     * 붙일 수 있는 PG · 결제수단 · 필요한 키 (GET reseller/pgs)
+     * @param string|null $pg 주면 그 PG 만
+     */
+    public static function listPgs($pg = null)
+    {
+        return self::resellerRequest('GET', 'reseller/pgs', array('pg' => $pg));
+    }
+
+    /**
+     * 리셀러 결제 설정 잠금 (PUT reseller/seller/app/:app_id/payment-lock)
+     */
+    public static function updateSellerAppPaymentLock($appId, $locked)
+    {
+        return self::resellerRequest('PUT', 'reseller/seller/app/' . self::resellerSegment('app_id', $appId) . '/payment-lock', null, array('locked' => (bool)$locked));
+    }
+
+    /**
+     * 알림톡 이용료 선불 잔액 · 대납 현황 (GET reseller/billing)
+     * @param array $params s_at · e_at · page · limit
+     */
+    public static function lookupResellerBilling($params = array())
+    {
+        return self::resellerRequest('GET', 'reseller/billing', $params);
+    }
+
+    /**
+     * 프로젝트의 PG · 커머스 키 목록 (GET reseller/seller/app/key-chain/:app_id)
+     */
+    public static function listSellerAppKeyChains($appId)
+    {
+        return self::resellerRequest('GET', 'reseller/seller/app/key-chain/' . self::resellerSegment('app_id', $appId));
+    }
+
+    /**
+     * 키 발급 (POST reseller/seller/app/key-chain) — 응답 secret_key 는 이때만 평문
+     * @param array $params app_id · target · name 필수, is_supervisor · api_scopes · expires_at 선택
+     */
+    public static function createSellerAppKeyChain($params)
+    {
+        return self::resellerRequest('POST', 'reseller/seller/app/key-chain', null, self::resellerBody($params));
+    }
+
+    /**
+     * 키 폐기 (DELETE reseller/seller/app/key-chain/:key_chain_id?app_id=&target=)
+     */
+    public static function revokeSellerAppKeyChain($keyChainId, $appId, $target)
+    {
+        $segment = self::resellerSegment('key_chain_id', $keyChainId);
+        self::resellerRequire('app_id', $appId);
+        self::resellerRequire('target', $target);
+        return self::resellerRequest(
+            'DELETE',
+            'reseller/seller/app/key-chain/' . $segment,
+            array('app_id' => $appId, 'target' => $target)
+        );
+    }
+
+    /**
+     * 키에 줄 수 있는 범위 목록 (GET reseller/scopes) — target: pg · commerce
+     */
+    public static function listKeyChainScopes($target)
+    {
+        self::resellerRequire('target', $target);
+        return self::resellerRequest('GET', 'reseller/scopes', array('target' => $target));
+    }
+
+    /**
+     * 키 재발급 (POST reseller/seller/app/keys/reissue) — 기존 키는 바로 막힌다
+     */
+    public static function reissueSellerAppKeys($appId, $target)
+    {
+        self::resellerRequire('app_id', $appId);
+        self::resellerRequire('target', $target);
+        return self::resellerRequest('POST', 'reseller/seller/app/keys/reissue', null, array('app_id' => $appId, 'target' => $target));
+    }
+
+    /**
+     * 결제수단 붙이기 · 키 교체 · 켜고 끄기 (PATCH reseller/seller/app/resource/:app_id)
+     * 같은 pg+method 의 resource 는 통째로 덮어쓴다 — 필수 키를 전부 함께 보낸다.
+     */
+    public static function updateSellerPaymentResources($appId, $resources)
+    {
+        return self::resellerRequest('PATCH', 'reseller/seller/app/resource/' . self::resellerSegment('app_id', $appId), null,
+            self::resellerBody(array('resources' => $resources), array(), array('resources' => array('resource'))));
+    }
+
+    /**
+     * 하위 프로젝트 멤버 초대 (POST reseller/invite)
+     * @param array $params app_id · email 필수, level · provider_level 선택. invite_type 은 보내지 않는다.
+     */
+    public static function memberInvite($params)
+    {
+        return self::resellerRequest('POST', 'reseller/invite', null, self::resellerBody($params));
+    }
+
+    /**
+     * 등록 폼 세션 (POST reseller/seller/:provider_id/onboarding/session) — 응답 token 은 이때만 온다
+     */
+    public static function createOnboardingSession($providerId, $params)
+    {
+        return self::resellerRequest('POST', 'reseller/seller/' . self::resellerSegment('provider_id', $providerId) . '/onboarding/session', null,
+            self::resellerBody($params, array('prefill', 'brand')));
+    }
+
+    /**
+     * 신청서 목록 (GET reseller/seller/:provider_id/onboarding) — onboardingId 를 주면 그 1건만
+     */
+    public static function listSellerOnboardings($providerId, $onboardingId = null)
+    {
+        return self::resellerRequest('GET', 'reseller/seller/' . self::resellerSegment('provider_id', $providerId) . '/onboarding', array('onboarding_id' => $onboardingId));
+    }
+
+    /**
+     * 화면 없이 PG 신청서 접수 (POST reseller/seller/:provider_id/onboarding)
+     * @param string|null $idempotencyKey Idempotency-Key 헤더
+     */
+    public static function submitSellerOnboarding($providerId, $params, $idempotencyKey = null)
+    {
+        $headers = strlen((string)$idempotencyKey) ? array('Idempotency-Key: ' . $idempotencyKey) : null;
+        return self::resellerRequest('POST', 'reseller/seller/' . self::resellerSegment('provider_id', $providerId) . '/onboarding', null,
+            self::resellerBody($params, array('business_license'), array('agreements' => array('signer'))), $headers);
+    }
+
+    /**
+     * 신청서 보완 · 재제출 (PUT reseller/seller/:provider_id/onboarding/:onboarding_id) — 보낸 칸만 바뀐다. agreements 는 다시 받아 보낸다.
+     */
+    public static function updateSellerOnboarding($providerId, $onboardingId, $params)
+    {
+        return self::resellerRequest(
+            'PUT',
+            'reseller/seller/' . self::resellerSegment('provider_id', $providerId) . '/onboarding/' . self::resellerSegment('onboarding_id', $onboardingId),
+            null,
+            self::resellerBody($params, array('business_license'), array('agreements' => array('signer')))
+        );
+    }
+
+    /**
+     * 사업자등록증 업로드 허가 (POST reseller/seller/:provider_id/files/grant) — 업로드는 응답 upload_url 로 따로 한다
+     * @param array $params kind 필수(business_license), app_id 선택
+     */
+    public static function createSellerFileGrant($providerId, $params)
+    {
+        return self::resellerRequest('POST', 'reseller/seller/' . self::resellerSegment('provider_id', $providerId) . '/files/grant', null, self::resellerBody($params));
+    }
+
+    /**
+     * 동의 받을 약관 (GET reseller/agreements) — 응답은 최상위 배열이다
+     * @param array|string|null $codes 약관 코드 배열 또는 쉼표 문자열
+     */
+    public static function listAgreements($codes = null)
+    {
+        if (is_array($codes)) {
+            $codes = implode(',', array_filter($codes, function ($code) {
+                return $code !== null && $code !== '';
+            }));
+        }
+        return self::resellerRequest('GET', 'reseller/agreements', array('codes' => $codes));
+    }
+
+    /**
+     * 신청서에 받은 서류 목록 (GET …/onboarding/:onboarding_id/documents)
+     */
+    public static function listOnboardingDocuments($providerId, $onboardingId)
+    {
+        return self::resellerRequest(
+            'GET',
+            'reseller/seller/' . self::resellerSegment('provider_id', $providerId) . '/onboarding/' . self::resellerSegment('onboarding_id', $onboardingId) . '/documents'
+        );
+    }
+
+    /**
+     * 서류 원문 내려받기 (GET …/documents/:kind)
+     * 성공이면 data(바이트) · content_type · filename 을 가진 객체, 실패면 error_code 객체다.
+     * 2xx 라도 Content-Type 이 JSON 이면 파일이 아니라 오류 응답(JSON 객체)으로 돌려준다.
+     */
+    public static function downloadOnboardingDocument($providerId, $onboardingId, $kind)
+    {
+        return self::resellerRequest(
+            'GET',
+            'reseller/seller/' . self::resellerSegment('provider_id', $providerId) . '/onboarding/' . self::resellerSegment('onboarding_id', $onboardingId)
+            . '/documents/' . self::resellerSegment('kind', $kind),
+            null,
+            null,
+            null,
+            true
+        );
+    }
+
+    /**
+     * 리셀러 웹훅 설정 조회 (GET reseller/webhook)
+     */
+    public static function lookupResellerWebhook()
+    {
+        return self::resellerRequest('GET', 'reseller/webhook');
+    }
+
+    /**
+     * 리셀러 웹훅 설정 (PUT reseller/webhook) — 보낸 값으로 전체를 바꾼다. 비밀만 바꿀 때도 지금 url · events 를 함께 보낸다.
+     * @param array $params url 필수('' 이면 끈다), events · rotate_secret 선택
+     */
+    public static function updateResellerWebhook($params)
+    {
+        $params = (array)$params;
+        self::resellerRequireWebhookUrl($params);
+        return self::resellerRequest('PUT', 'reseller/webhook', null, self::resellerBody($params));
+    }
+
+    /**
+     * 리셀러 알림톡 채널을 하위 프로젝트(1~20개)에 연결 (POST reseller/alimtalk/channel/link)
+     */
+    public static function linkAlimtalkChannel($kspId, $appIds)
+    {
+        return self::resellerRequest('POST', 'reseller/alimtalk/channel/link', null, array('ksp_id' => $kspId, 'app_ids' => array_values((array)$appIds)));
+    }
+
+    /**
+     * 테스트로 만든 하위 가맹점 삭제 (DELETE reseller/test/seller/:provider_id) — 개발 환경 전용, 전체 권한 키만.
+     * 성공 본문이 비어 있어 빈 객체를 돌려준다.
+     */
+    public static function testDestroyProvider($providerId)
+    {
+        return self::resellerRequest('DELETE', 'reseller/test/seller/' . self::resellerSegment('provider_id', $providerId));
+    }
 }

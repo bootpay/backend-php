@@ -34,6 +34,7 @@ PHP 언어로 작성된 어플리케이션, 프레임워크 등에서 사용가�
     - [9-2. 현금영수증 발행 취소](#9-2-현금영수증-발행-취소)
     - [9-3. 별건 현금영수증 발행](#9-3-별건-현금영수증-발행)
     - [9-4. 별건 현금영수증 발행 취소](#9-4-별건-현금영수증-발행-취소)
+  - [10. 마켓플레이스(리셀러) API](#10-마켓플레이스리셀러-api)
 
 ### Commerce API
 - [Commerce API 사용하기](#commerce-api-사용하기)
@@ -418,6 +419,53 @@ if (!$token->error_code) {
     var_dump($response);
 }
 ```
+
+## 10. 마켓플레이스(리셀러) API
+
+리셀러가 하위 가맹점 · 프로젝트 · 결제수단 · 키 · PG 신청서를 다루는 `/v2/reseller/*` API 입니다.
+**리셀러 본인의 client_key/secret_key** 로 `setClientKeyConfiguration` 한 뒤 부릅니다 — 하위 가맹점의 키로는 부르지 않습니다.
+배열 인자는 넘긴 키만 보냅니다(`null` 은 `null` 로). 쿼리의 `null` · `''` · 빈 배열은 빼고 보냅니다. 문서상 객체인 칸은 빈 배열이어도 `{}` 로 보냅니다.
+필수값(경로 id 등)이 빠지면 요청 없이 `InvalidArgumentException` 을 던집니다. 가맹점 생성 · 프로젝트 생성은 10초 가까이 걸릴 수 있습니다.
+
+| 묶음 | 메서드 |
+|---|---|
+| 가맹점 | `createSeller` · `listSellers` · `lookupSeller` · `updateSeller` · `lookupResellerMe` · `testDestroyProvider`(개발 환경 전용) |
+| 프로젝트 | `listSellerApps` · `lookupSellerApp` · `createSellerApp` · `retrySellerAppCommerce` · `memberInvite` |
+| 커머스 웹훅 | `lookupCommerceWebhook` · `updateCommerceWebhook` |
+| 결제수단 | `listPgs` · `listSellerAppPaymentMethods` · `updateSellerPaymentResources`(PATCH) · `updateSellerAppPaymentLock` |
+| 키 | `listSellerAppKeyChains` · `createSellerAppKeyChain` · `revokeSellerAppKeyChain` · `listKeyChainScopes` · `reissueSellerAppKeys` |
+| PG 신청(온보딩) | `createOnboardingSession` · `listSellerOnboardings` · `submitSellerOnboarding` · `updateSellerOnboarding` · `createSellerFileGrant` · `listAgreements` · `listOnboardingDocuments` · `downloadOnboardingDocument` |
+| 리셀러 웹훅 · 알림톡 | `lookupResellerWebhook` · `updateResellerWebhook` · `linkAlimtalkChannel` · `lookupResellerBilling` |
+
+```php
+BootpayApi::setClientKeyConfiguration(getenv('RESELLER_CLIENT_KEY'), getenv('RESELLER_SECRET_KEY'), 'production');
+
+// 하위 가맹점 + 기본 프로젝트 + 첫 결제수단(테스트 모드)
+$seller = BootpayApi::createSeller(array(
+    'primary_key' => 'my-seller-001',
+    'company_name' => '부트상점',
+    'email' => 'owner@example.com',
+    'project' => array('name' => '부트상점', 'real' => '실물'),
+    'resources' => array(array('pg' => 'nicepay', 'method' => 'card', 'sandbox' => true))
+));
+if (isset($seller->error_code)) {
+    // 실패
+}
+
+// 보낸 키만 바뀝니다. null 은 그 값을 비웁니다.
+BootpayApi::updateSeller($seller->provider_id, array('biz_tel' => '0212345678', 'biz_email' => null));
+
+// 서류 원문 — 성공이면 data(바이트) · content_type · filename. 2xx 라도 JSON 이면 error_code 객체입니다.
+// 서버가 준 파일 이름은 경로로 쓰지 말고 이름만 떼어 씁니다.
+$file = BootpayApi::downloadOnboardingDocument('PROVIDER_ID', 'ONBOARDING_ID', 'business_license');
+if (isset($file->data)) {
+    file_put_contents('downloads/' . basename((string)$file->filename), $file->data);
+}
+```
+
+- `listAgreements` 는 응답이 최상위 배열입니다. `testDestroyProvider` 는 성공 본문이 비어 있어 빈 객체를 돌려줍니다.
+- `submitSellerOnboarding($providerId, $params, $idempotencyKey)` 의 세 번째 인자는 `Idempotency-Key` 헤더로 갑니다.
+- `updateResellerWebhook` 은 보낸 값으로 설정 전체를 바꿉니다. 비밀만 바꿀 때도 지금 `url` · `events` 를 함께 보냅니다.
 
 ---
 

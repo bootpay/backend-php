@@ -1,3 +1,14 @@
+### Unreleased
+
+- 마켓플레이스(리셀러) API 34종 추가 — `BootpayApi` 의 `/v2/reseller/*` 정적 메서드. 리셀러 본인의 client_key/secret_key(`setClientKeyConfiguration`)로 부른다.
+  가맹점(`createSeller` · `listSellers` · `lookupSeller` · `updateSeller` · `lookupResellerMe` · `testDestroyProvider`), 프로젝트 · 초대,
+  커머스 웹훅, 결제수단(`updateSellerPaymentResources` 는 PATCH) · 잠금, 키 발급 · 폐기 · 재발급 · 범위, PG 신청(온보딩) · 약관 · 서류, 리셀러 웹훅, 알림톡 채널 연결, 알림톡 대납 현황.
+- GET · DELETE 는 본문 없이 쿼리로 보내고(null · 빈 문자열 · 빈 배열인 쿼리는 뺀다), 배열 인자는 넘긴 키만 보낸다. 문서상 객체인 칸(`project` · `resources[].resource` · `prefill` · `brand` · `business_license` · `agreements[].signer`)과 본문 자체는 비어 있어도 `{}` 로 보낸다.
+- 필수값(경로 id, `listSellerApps` 의 provider_id, 키 폐기 · 재발급의 app_id · target, `listKeyChainScopes` 의 target, 웹훅 `url` 키 · null)이 빠지면 요청 없이 `InvalidArgumentException` 을 던진다. 웹훅 `url` 의 빈 문자열은 「끄기」로 보낸다.
+- `downloadOnboardingDocument` 는 성공이면 `data`(바이트) · `content_type` · `filename` 객체, 실패면 기존처럼 `error_code` 객체를 돌려준다. 2xx 라도 JSON 응답이면 파일이 아니라 오류 객체다. 빈 본문 200 은 빈 객체(성공).
+- `submitSellerOnboarding` 의 세 번째 인자 `$idempotencyKey` 는 `Idempotency-Key` 헤더로 간다.
+- 리셀러 경로는 전용 요청기(`resellerRequest`)를 쓴다 — 기존 `request` · `callApi` 동작은 그대로다.
+
 ### 2.13.0
 
 - `BootpayApi::callApi($method, $url, $data = null, $headers = null)` 추가 — SDK 에 메서드가 없는 PG 엔드포인트를 직접 부르는 공개 범용 호출. 내부 `request` 는 그대로 private.

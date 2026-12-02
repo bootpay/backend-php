@@ -31,5 +31,32 @@ if (strpos($_SERVER['REQUEST_URI'], 'request/token') !== false) {
     $response['receipt_id'] = $matches[1];
 }
 
+// 리셀러 서류 원문 내려받기는 바이너리(json_ok 는 200 JSON), 테스트 데이터 삭제는 빈 본문 200 을 흉내낸다.
+// 받은 요청은 임시 파일에 남겨 응답 본문이 없어도 검증할 수 있게 한다.
+if (strpos($_SERVER['REQUEST_URI'], '/v2/reseller/') !== false) {
+    $recordFile = sys_get_temp_dir() . '/bootpay-wire-echo-' . $_SERVER['SERVER_PORT'] . '.json';
+    file_put_contents($recordFile, json_encode($response, JSON_UNESCAPED_UNICODE));
+    if (preg_match('#/documents/json_ok#', $_SERVER['REQUEST_URI'])) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(array('error_code' => 'NOT_A_FILE', 'message' => 'json'));
+        return;
+    }
+    if (preg_match('#/documents/missing#', $_SERVER['REQUEST_URI'])) {
+        http_response_code(404);
+        header('Content-Type: application/json');
+        echo json_encode(array('error_code' => 'PW_BUSINESS_LICENSE_NOT_FOUND', 'message' => 'not found'));
+        return;
+    }
+    if (preg_match('#/documents/[^/?]+#', $_SERVER['REQUEST_URI'])) {
+        header('Content-Type: application/pdf');
+        header("Content-Disposition: inline; filename=\"license.pdf\"; filename*=UTF-8''%EC%82%AC%EC%97%85%EC%9E%90.pdf");
+        echo "%PDF-1.4\x00\xff";
+        return;
+    }
+    if (strpos($_SERVER['REQUEST_URI'], '/v2/reseller/test/seller/') !== false) {
+        return;
+    }
+}
+
 header('Content-Type: application/json');
 echo json_encode($response, JSON_UNESCAPED_UNICODE);
