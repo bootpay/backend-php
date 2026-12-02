@@ -759,12 +759,20 @@ class BootpayApi
         if ($binary) {
             $headers[] = 'Accept: */*';
         }
+        // GET · DELETE 는 본문 없음. 나머지는 본문이 없어도 '' 를 실어 Content-Length: 0 을 보낸다.
+        $body = null;
+        if (!in_array($method, array('GET', 'DELETE'))) {
+            $body = $data === null ? '' : json_encode($data);
+            if ($body === false) {
+                throw new \InvalidArgumentException('요청 본문을 JSON 으로 만들 수 없습니다: ' . json_last_error_msg());
+            }
+        }
         $responseHeaders = array();
         $channel = curl_init(self::entrypoints($url));
         curl_setopt($channel, CURLOPT_CUSTOMREQUEST, $method);
         curl_setopt($channel, CURLOPT_HTTPHEADER, self::resellerHeaders($headers));
-        if ($data !== null && !in_array($method, array('GET', 'DELETE'))) {
-            curl_setopt($channel, CURLOPT_POSTFIELDS, json_encode($data));
+        if ($body !== null) {
+            curl_setopt($channel, CURLOPT_POSTFIELDS, $body);
         }
         curl_setopt($channel, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($channel, CURLOPT_HEADERFUNCTION, function ($ch, $line) use (&$responseHeaders) {
@@ -791,10 +799,30 @@ class BootpayApi
             );
             return $file;
         }
+        if ($binary) {
+            return self::resellerBinaryError($response);
+        }
         if (strlen(trim((string)$response)) === 0) {
             return new \stdClass();
         }
         return json_decode(trim($response));
+    }
+
+    /**
+     * 내려받기가 파일이 아니면(2xx JSON · 실패) 오류 객체로 돌려준다. error_code 가 없으면 -100 을 붙인다.
+     */
+    private static function resellerBinaryError($response)
+    {
+        $text = trim((string)$response);
+        $error = strlen($text) ? json_decode($text) : null;
+        if (!is_object($error)) {
+            $error = new \stdClass();
+            $error->message = strlen($text) ? $text : 'Empty error response from Bootpay Server';
+        }
+        if (!isset($error->error_code)) {
+            $error->error_code = -100;
+        }
+        return $error;
     }
 
     /**
@@ -1052,6 +1080,9 @@ class BootpayApi
      */
     public static function submitSellerOnboarding($providerId, $params, $idempotencyKey = null)
     {
+        if (preg_match('/[\r\n]/', (string)$idempotencyKey)) {
+            throw new \InvalidArgumentException('idempotency_key 에 줄바꿈 문자를 넣을 수 없습니다.');
+        }
         $headers = strlen((string)$idempotencyKey) ? array('Idempotency-Key: ' . $idempotencyKey) : null;
         return self::resellerRequest('POST', 'reseller/seller/' . self::resellerSegment('provider_id', $providerId) . '/onboarding', null,
             self::resellerBody($params, array('business_license'), array('agreements' => array('signer'))), $headers);
@@ -1107,7 +1138,7 @@ class BootpayApi
     /**
      * 서류 원문 내려받기 (GET …/documents/:kind)
      * 성공이면 data(바이트) · content_type · filename 을 가진 객체, 실패면 error_code 객체다.
-     * 2xx 라도 Content-Type 이 JSON 이면 파일이 아니라 오류 응답(JSON 객체)으로 돌려준다.
+     * 2xx 라도 Content-Type 이 JSON 이면 파일이 아니라 오류 응답(JSON 객체)으로 돌려준다. error_code 가 없으면 -100.
      */
     public static function downloadOnboardingDocument($providerId, $onboardingId, $kind)
     {

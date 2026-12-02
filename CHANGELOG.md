@@ -5,8 +5,10 @@
   커머스 웹훅, 결제수단(`updateSellerPaymentResources` 는 PATCH) · 잠금, 키 발급 · 폐기 · 재발급 · 범위, PG 신청(온보딩) · 약관 · 서류, 리셀러 웹훅, 알림톡 채널 연결, 알림톡 대납 현황.
 - GET · DELETE 는 본문 없이 쿼리로 보내고(null · 빈 문자열 · 빈 배열인 쿼리는 뺀다), 배열 인자는 넘긴 키만 보낸다. 문서상 객체인 칸(`project` · `resources[].resource` · `prefill` · `brand` · `business_license` · `agreements[].signer`)과 본문 자체는 비어 있어도 `{}` 로 보낸다.
 - 필수값(경로 id, `listSellerApps` 의 provider_id, 키 폐기 · 재발급의 app_id · target, `listKeyChainScopes` 의 target, 웹훅 `url` 키 · null)이 빠지면 요청 없이 `InvalidArgumentException` 을 던진다. 웹훅 `url` 의 빈 문자열은 「끄기」로 보낸다.
-- `downloadOnboardingDocument` 는 성공이면 `data`(바이트) · `content_type` · `filename` 객체, 실패면 기존처럼 `error_code` 객체를 돌려준다. 2xx 라도 JSON 응답이면 파일이 아니라 오류 객체다. 빈 본문 200 은 빈 객체(성공).
-- `submitSellerOnboarding` 의 세 번째 인자 `$idempotencyKey` 는 `Idempotency-Key` 헤더로 간다.
+- `downloadOnboardingDocument` 는 성공이면 `data`(바이트) · `content_type` · `filename` 객체, 실패면 기존처럼 `error_code` 객체를 돌려준다. 2xx 라도 JSON 응답이면 파일이 아니라 오류 객체다. 오류 응답에 `error_code` 가 없으면(JSON 이 아닌 본문 포함) `-100` 을 붙인다. 빈 본문 200 은 빈 객체(성공).
+- `submitSellerOnboarding` 의 세 번째 인자 `$idempotencyKey` 는 `Idempotency-Key` 헤더로 간다. 줄바꿈(CR · LF)이 들어 있으면 요청 없이 `InvalidArgumentException`.
+- 본문을 JSON 으로 만들 수 없으면(UTF-8 이 아닌 문자열 등) 빈 본문을 보내지 않고 `InvalidArgumentException`(사유는 `json_last_error_msg()`)을 던진다.
+- 본문 없는 PUT · POST · PATCH(`retrySellerAppCommerce` 등)도 `Content-Length: 0` 을 보낸다. GET · DELETE 는 그대로 본문 없음.
 - 리셀러 경로는 전용 요청기(`resellerRequest`)를 쓴다 — 기존 `request` · `callApi` 동작은 그대로다.
 
 ### 2.13.0

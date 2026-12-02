@@ -234,6 +234,55 @@ class ResellerWireTest extends WireEchoTestCase
         $this->assertFalse(isset($res->data));
     }
 
+    public function testDownloadErrorWithoutErrorCodeGetsFallbackCode()
+    {
+        $res = BootpayApi::downloadOnboardingDocument('p1', 'o1', 'json_no_code');
+        $this->assertSame(-100, $res->error_code);
+        $this->assertEquals('준비 중', $res->message);
+        $this->assertFalse(isset($res->data));
+
+        $res = BootpayApi::downloadOnboardingDocument('p1', 'o1', 'bad_gateway');
+        $this->assertSame(-100, $res->error_code);
+        $this->assertEquals('Bad Gateway', $res->message);
+    }
+
+    public function testBodylessWriteSendsContentLengthZero()
+    {
+        BootpayApi::retrySellerAppCommerce('a1');
+        $req = self::lastRequest();
+        $this->assertEquals('PUT', $req->method);
+        $this->assertSame('', $req->raw_body);
+        $this->assertSame('0', self::echoHeader($req, 'Content-Length'));
+
+        BootpayApi::lookupSeller('p1');
+        $this->assertNull(self::echoHeader(self::lastRequest(), 'Content-Length'));
+        BootpayApi::testDestroyProvider('p1');
+        $this->assertNull(self::echoHeader(self::lastRequest(), 'Content-Length'));
+    }
+
+    public function testIdempotencyKeyWithLineBreakThrowsWithoutRequest()
+    {
+        foreach (array("k1\r\nX-Injected: 1", "k1\nX-Injected: 1", "k1\r") as $key) {
+            try {
+                BootpayApi::submitSellerOnboarding('p1', array('pg_alias' => 'nicepay'), $key);
+                $this->fail('줄바꿈이 든 Idempotency-Key 인데 예외가 없다');
+            } catch (\InvalidArgumentException $e) {
+                $this->assertFileDoesNotExist(self::recordFile());
+            }
+        }
+    }
+
+    public function testNonUtf8BodyThrowsWithoutRequest()
+    {
+        try {
+            BootpayApi::createSeller(array('primary_key' => "pk\xff"));
+            $this->fail('JSON 으로 못 만드는 본문인데 예외가 없다');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('UTF-8', $e->getMessage());
+            $this->assertFileDoesNotExist(self::recordFile());
+        }
+    }
+
     public function testQueryDropsNullEmptyStringAndEmptyArray()
     {
         BootpayApi::lookupResellerBilling(array('s_at' => '', 'e_at' => null, 'page' => 1, 'limit' => array()));

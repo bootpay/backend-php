@@ -455,7 +455,7 @@ if (isset($seller->error_code)) {
 // 보낸 키만 바뀝니다. null 은 그 값을 비웁니다.
 BootpayApi::updateSeller($seller->provider_id, array('biz_tel' => '0212345678', 'biz_email' => null));
 
-// 서류 원문 — 성공이면 data(바이트) · content_type · filename. 2xx 라도 JSON 이면 error_code 객체입니다.
+// 서류 원문 — 성공이면 data(바이트) · content_type · filename. 2xx 라도 JSON 이면 error_code 객체입니다(서버가 error_code 를 안 주면 -100).
 // 서버가 준 파일 이름은 경로로 쓰지 말고 이름만 떼어 씁니다.
 $file = BootpayApi::downloadOnboardingDocument('PROVIDER_ID', 'ONBOARDING_ID', 'business_license');
 if (isset($file->data)) {
@@ -464,7 +464,8 @@ if (isset($file->data)) {
 ```
 
 - `listAgreements` 는 응답이 최상위 배열입니다. `testDestroyProvider` 는 성공 본문이 비어 있어 빈 객체를 돌려줍니다.
-- `submitSellerOnboarding($providerId, $params, $idempotencyKey)` 의 세 번째 인자는 `Idempotency-Key` 헤더로 갑니다.
+- `submitSellerOnboarding($providerId, $params, $idempotencyKey)` 의 세 번째 인자는 `Idempotency-Key` 헤더로 갑니다. 줄바꿈 문자가 들어 있으면 `InvalidArgumentException` 입니다.
+- 본문을 JSON 으로 만들 수 없으면(UTF-8 이 아닌 문자열 등) 요청하지 않고 `InvalidArgumentException` 을 던집니다.
 - `updateResellerWebhook` 은 보낸 값으로 설정 전체를 바꿉니다. 비밀만 바꿀 때도 지금 `url` · `events` 를 함께 보냅니다.
 
 ---
