@@ -107,7 +107,7 @@ class BillingTest extends TestConfig
             'order_name' => 'PHPUnit Auto Transfer Test',
             'subscription_id' => 'test_auto_' . time(),
             'auth_type' => 'ARS',
-            'username' => 'TestUser',
+            'identity_name' => 'TestUser',
             'bank_name' => 'KB',
             'bank_account' => '12345678901234',
             'identity_no' => '900101',
@@ -122,6 +122,14 @@ class BillingTest extends TestConfig
     {
         $response = BootpayApi::publishAutomaticTransferBillingKey(self::TEST_RECEIPT_ID_TRANSFER);
         $this->printResponse('PG publishAutomaticTransferBillingKey', $response);
+
+        $this->assertNotNull($response);
+    }
+
+    public function testLookupAutomaticTransferBillingKey()
+    {
+        $response = BootpayApi::lookupAutomaticTransferBillingKey(self::TEST_RECEIPT_ID_TRANSFER);
+        $this->printResponse('PG lookupAutomaticTransferBillingKey', $response);
 
         $this->assertNotNull($response);
     }

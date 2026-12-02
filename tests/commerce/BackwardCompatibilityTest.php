@@ -36,6 +36,7 @@ class BackwardCompatibilityTest extends TestCase
         'requestSubscribePayment' => 1,
         'requestSubscribeAutomaticTransferBillingKey' => 1,
         'publishAutomaticTransferBillingKey' => 1,
+        'lookupAutomaticTransferBillingKey' => 1,
         'lookupBillingKey' => 1,
         'subscribePaymentReserveLookup' => 1,
         'requestAuthentication' => 1,

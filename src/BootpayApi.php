@@ -470,6 +470,11 @@ class BootpayApi
      */
     public static function requestSubscribeAutomaticTransferBillingKey($params)
     {
+        // identity_name 이 없으면 예전 이름 username 을 사용한다
+        if (empty($params['identity_name']) && !empty($params['username'])) {
+            $params['identity_name'] = $params['username'];
+        }
+        unset($params['username']);
         return self::request(
             'POST',
             'request/subscribe/automatic-transfer',
@@ -489,6 +494,18 @@ class BootpayApi
             array(
                 'receipt_id' => $receiptId
             )
+        );
+    }
+
+    /**
+     * Lookup Automatic Transfer Billing Key (PG 상태 동기화)
+     * @throws \Exception
+     */
+    public static function lookupAutomaticTransferBillingKey($receiptId)
+    {
+        return self::request(
+            'GET',
+            'request/subscribe/automatic-transfer/' . $receiptId
         );
     }
 
